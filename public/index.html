@@ -33,97 +33,235 @@
       <div class="welcome" id="welcome"><h2>Apa yang ingin kamu pikirkan?</h2><p>Mulai percakapan dengan OpenMind. Respons pertama mungkin membutuhkan waktu karena model berjalan di CPU.</p></div>
     </section>
     <form class="composer" id="form">
-      <div class="tools"><span>API key</span><input id="apiKey" type="password" placeholder="Opsional — isi jika APP_API_KEY diaktifkan" autocomplete="off"></div>
+      <div class="tools">
+  <span>API key</span>
+  <input id="apiKey" type="password" placeholder="Opsional — isi jika APP_API_KEY diaktifkan" autocomplete="off">
+</div>
+
+<div class="tools">
+  <label for="files" style="cursor:pointer;color:var(--accent)">
+    📎 Lampirkan dokumen
+  </label>
+  <input id="files" type="file" multiple
+    accept=".pdf,.docx,.txt,.md,.csv,.json"
+    style="display:none">
+  <span id="fileInfo" style="font-size:12px;color:var(--muted)">
+    PDF, DOCX, TXT, MD, CSV, JSON
+  </span>
+</div>
       <textarea id="prompt" placeholder="Tulis pesan… (Enter untuk mengirim, Shift+Enter untuk baris baru)" required></textarea>
       <div class="bottom"><span id="hint">Model: dolphin-openmind</span><button id="send" type="submit">Kirim ↑</button></div>
     </form>
     <footer>OpenMind AI Lab · Powered by Ollama</footer>
   </main>
 <script>
-  const chat = document.querySelector("#chat");
-  const form = document.querySelector("#form");
-  const promptBox = document.querySelector("#prompt");
-  const sendButton = document.querySelector("#send");
-  const history = [];
-  function addMessage(role, content) {
-    document.querySelector("#welcome")?.remove();
-    const el = document.createElement("div");
-    el.className = "message " + role;
-    el.textContent = content;
-    chat.appendChild(el);
-    el.scrollIntoView({behavior:"smooth",block:"end"});
-    return el;
+  
+const chat = document.querySelector("#chat");
+const form = document.querySelector("#form");
+const promptBox = document.querySelector("#prompt");
+const sendButton = document.querySelector("#send");
+const fileInput = document.querySelector("#files");
+const fileInfo = document.querySelector("#fileInfo");
+
+const history = [];
+let selectedFiles = [];
+
+function addMessage(role, content) {
+  document.querySelector("#welcome")?.remove();
+
+  const el = document.createElement("div");
+  el.className = "message " + role;
+  el.textContent = content;
+
+  chat.appendChild(el);
+  el.scrollIntoView({ behavior: "smooth", block: "end" });
+
+  return el;
+}
+
+async function checkHealth() {
+  try {
+    const response = await fetch("/health");
+    const data = await response.json();
+
+    if (!response.ok) throw new Error(data.error || "Ollama belum siap");
+
+    document.querySelector("#dot").classList.add("ok");
+    document.querySelector("#status").textContent =
+      "Model runtime terhubung";
+
+    document.querySelector("#hint").textContent =
+      "Model: " + data.model;
+  } catch {
+    document.querySelector("#status").textContent = "Menunggu Ollama";
   }
-  async function checkHealth() {
-    try {
-      const r = await fetch("/health");
-      const data = await r.json();
-      if (!r.ok) throw new Error(data.error || "Ollama belum siap");
-      document.querySelector("#dot").classList.add("ok");
-      document.querySelector("#status").textContent = "Model runtime terhubung";
-    } catch {
-      document.querySelector("#status").textContent = "Menunggu Ollama";
+}
+
+checkHealth();
+
+fileInput.addEventListener("change", () => {
+  selectedFiles = Array.from(fileInput.files || []);
+
+  fileInfo.textContent = selectedFiles.length
+    ? selectedFiles.map(file => file.name).join(", ")
+    : "PDF, DOCX, TXT, MD, CSV, JSON";
+});
+
+async function uploadDocuments(files, headers) {
+  const formData = new FormData();
+
+  for (const file of files) {
+    formData.append("files", file);
+  }
+
+  const response = await fetch("/v1/chat/upload", {
+    method: "POST",
+    headers,
+    body: formData
+  });
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(data.error?.message || "Gagal mengunggah dokumen");
+  }
+
+  return data.files || [];
+}
+
+form.addEventListener("submit", async event => {
+  event.preventDefault();
+
+  const text = promptBox.value.trim();
+  const files = [...selectedFiles];
+
+  if ((!text && !files.length) || sendButton.disabled) return;
+
+  sendButton.disabled = true;
+  sendButton.textContent = "Menyiapkan…";
+
+  const headers = {};
+  const key = document.querySelector("#apiKey").value.trim();
+
+  if (key) headers.Authorization = "Bearer " + key;
+
+  let userContent = text;
+
+  try {
+    if (files.length) {
+      fileInfo.textContent = "Membaca dokumen…";
+
+      const documents = await uploadDocuments(files, headers);
+
+      const documentContext = documents.map((doc, index) =>
+        `\n\n===== DOKUMEN ${index + 1}: ${doc.name} =====\n${doc.text}\n===== AKHIR DOKUMEN =====`
+      ).join("");
+
+      userContent +=
+        "\n\nBerikut isi dokumen yang saya lampirkan. Analisis berdasarkan isinya:\n" +
+        documentContext;
     }
-  }
-  checkHealth();
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const text = promptBox.value.trim();
-    if (!text || sendButton.disabled) return;
-    history.push({role:"user",content:text});
-    addMessage("user",text);
+
+    const displayText = [
+      text || "Tolong analisis dokumen terlampir.",
+      files.length
+        ? "\n\n📎 Lampiran: " + files.map(f => f.name).join(", ")
+        : ""
+    ].join("");
+
+    history.push({
+      role: "user",
+      content: userContent
+    });
+
+    addMessage("user", displayText);
+
     promptBox.value = "";
-    sendButton.disabled = true;
+    fileInput.value = "";
+    selectedFiles = [];
+    fileInfo.textContent = "PDF, DOCX, TXT, MD, CSV, JSON";
+
     sendButton.textContent = "Berpikir…";
-    const output = addMessage("assistant","");
-    try {
-      const headers = {"Content-Type":"application/json"};
-      const key = document.querySelector("#apiKey").value.trim();
-      if (key) headers.Authorization = "Bearer " + key;
-      const response = await fetch("/v1/chat/completions",{
-        method:"POST",headers,
-        body:JSON.stringify({model:"dolphin-openmind",messages:history,stream:true})
-      });
-      if (!response.ok) {
-        const err = await response.json().catch(()=>({}));
-        throw new Error(err.error?.message || "HTTP " + response.status);
-      }
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-      let answer = "";
-      while (true) {
-        const {value,done} = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value,{stream:true});
-        const events = buffer.split("\n\n");
-        buffer = events.pop() || "";
-        for (const eventText of events) {
-          const line = eventText.split("\n").find(x=>x.startsWith("data: "));
-          if (!line) continue;
-          const payload = line.slice(6);
-          if (payload === "[DONE]") continue;
-          try {
-            const item = JSON.parse(payload);
-            answer += item.choices?.[0]?.delta?.content || "";
-            output.textContent = answer;
-            output.scrollIntoView({behavior:"smooth",block:"end"});
-          } catch {}
-        }
-      }
-      history.push({role:"assistant",content:answer});
-    } catch (error) {
-      output.textContent = "Terjadi kesalahan: " + error.message;
-      history.pop();
-    } finally {
-      sendButton.disabled = false;
-      sendButton.textContent = "Kirim ↑";
-      promptBox.focus();
+
+    const output = addMessage("assistant", "");
+
+    const response = await fetch("/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        ...headers,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        model: "dolphin-openmind",
+        messages: history,
+        stream: true
+      })
+    });
+
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({}));
+      throw new Error(err.error?.message || "HTTP " + response.status);
     }
-  });
-  promptBox.addEventListener("keydown",(event)=>{
-    if(event.key==="Enter"&&!event.shiftKey){event.preventDefault();form.requestSubmit();}
-  });
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+
+    let buffer = "";
+    let answer = "";
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+
+      buffer += decoder.decode(value, { stream: true });
+
+      const events = buffer.split("\n\n");
+      buffer = events.pop() || "";
+
+      for (const eventText of events) {
+        const line = eventText
+          .split("\n")
+          .find(item => item.startsWith("data: "));
+
+        if (!line) continue;
+
+        const payload = line.slice(6);
+        if (payload === "[DONE]") continue;
+
+        try {
+          const item = JSON.parse(payload);
+          answer += item.choices?.[0]?.delta?.content || "";
+          output.textContent = answer;
+          output.scrollIntoView({ behavior: "smooth", block: "end" });
+        } catch {}
+      }
+    }
+
+    history.push({
+      role: "assistant",
+      content: answer
+    });
+
+  } catch (error) {
+    addMessage("assistant", "Terjadi kesalahan: " + error.message);
+
+    if (history.length && history[history.length - 1].role === "user") {
+      history.pop();
+    }
+  } finally {
+    sendButton.disabled = false;
+    sendButton.textContent = "Kirim ↑";
+    promptBox.focus();
+  }
+});
+
+promptBox.addEventListener("keydown", event => {
+  if (event.key === "Enter" && !event.shiftKey) {
+    event.preventDefault();
+    form.requestSubmit();
+  }
+});
+
 </script>
 </body>
 </html>
