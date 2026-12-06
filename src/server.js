@@ -49,7 +49,7 @@ app.post("/v1/chat/completions", authenticate, async (req, res) => {
   }
 
   const controller = new AbortController();
-  req.on("close", () => {
+  res.on("close", () => {
     if (!res.writableEnded) controller.abort();
   });
 
@@ -75,9 +75,14 @@ app.post("/v1/chat/completions", authenticate, async (req, res) => {
         "Connection": "keep-alive",
         "X-Accel-Buffering": "no"
       });
+      const decoder = new TextDecoder();
+      let buffer = "";
       for await (const chunk of upstream.body) {
-        const lines = Buffer.from(chunk).toString("utf8").split("\n").filter(Boolean);
+        buffer += decoder.decode(chunk, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || "";
         for (const line of lines) {
+          if (!line.trim()) continue;
           let item;
           try { item = JSON.parse(line); } catch { continue; }
           if (item.message?.content) {
@@ -98,6 +103,21 @@ app.post("/v1/chat/completions", authenticate, async (req, res) => {
             res.write("data: [DONE]\n\n");
           }
         }
+      }
+      buffer += decoder.decode();
+      if (buffer.trim()) {
+        try {
+          const item = JSON.parse(buffer);
+          if (item.message?.content) {
+            res.write(`data: ${JSON.stringify({
+              id: "chatcmpl-openmind",
+              object: "chat.completion.chunk",
+              model: requestedModel,
+              choices: [{ index: 0, delta: { content: item.message.content }, finish_reason: null }]
+            })}\n\n`);
+          }
+          if (item.done) res.write("data: [DONE]\n\n");
+        } catch {}
       }
       return res.end();
     }
