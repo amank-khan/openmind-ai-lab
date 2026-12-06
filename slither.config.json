@@ -1,0 +1,6 @@
+{
+  "filter_paths": "lib|node_modules",
+  "exclude_informational": false,
+  "exclude_optimization": false,
+  "exclude_low": false
+}

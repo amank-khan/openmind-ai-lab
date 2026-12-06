@@ -1,0 +1,13 @@
+{
+  "name": "BNB Smart Contract Audit",
+  "build": { "dockerfile": "Dockerfile", "context": ".." },
+  "remoteUser": "vscode",
+  "postCreateCommand": "bash .devcontainer/setup.sh",
+  "customizations": {
+    "vscode": {
+      "extensions": ["NomicFoundation.hardhat-solidity", "tintinweb.solidity-visual-auditor", "ms-python.python"],
+      "settings": { "editor.formatOnSave": true }
+    }
+  },
+  "hostRequirements": { "cpus": 2, "memory": "4gb", "storage": "16gb" }
+}

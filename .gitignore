@@ -1,0 +1,16 @@
+out/
+cache/
+broadcast/
+lib/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+reports/private/
+*.log
+.DS_Store
