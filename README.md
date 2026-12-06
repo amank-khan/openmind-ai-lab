@@ -29,7 +29,7 @@ Requirements: Node.js 22+, curl, and Ollama.
 curl -fsSL https://ollama.com/install.sh | sh
 ollama serve
 ollama pull dolphin-llama3:8b
-ollama create openmind-uncensored -f openmind-uncensored
+ollama create openmind-uncensored -f Modelfile
 ollama run openmind-uncensored
 npm install
 npm start
