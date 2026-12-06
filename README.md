@@ -28,7 +28,8 @@ Requirements: Node.js 22+, curl, and Ollama.
 ```bash
 npm install
 ollama pull dolphin-llama3:8b
-ollama create dolphin-openmind -f Modelfile
+ollama create openmind-uncensored -f openmind-uncensored
+ollama run openmind-uncensored
 npm start
 ```
 
