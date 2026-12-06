@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101522">
+  <title>OpenMind AI Lab</title>
+  <style>
+    :root{color-scheme:dark;--bg:#0b1020;--panel:#121a2b;--line:#26334a;--text:#e8eefb;--muted:#98a8c2;--accent:#78a9ff}
+    *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#172744 0,var(--bg) 55%);color:var(--text);font:15px/1.55 system-ui,-apple-system,Segoe UI,sans-serif;min-height:100vh}
+    .shell{max-width:920px;margin:auto;padding:28px 18px;display:flex;flex-direction:column;min-height:100vh}
+    header{display:flex;align-items:center;gap:13px;margin-bottom:22px}.mark{width:42px;height:42px;border-radius:14px;background:linear-gradient(135deg,#79b4ff,#9a7bff);display:grid;place-items:center;color:#101522;font-weight:900;font-size:20px}
+    h1{font-size:20px;margin:0;letter-spacing:.2px}header p{margin:2px 0 0;color:var(--muted);font-size:13px}
+    .status{margin-left:auto;font-size:12px;color:var(--muted);display:flex;align-items:center;gap:7px}.dot{width:8px;height:8px;border-radius:50%;background:#e0a34c}.dot.ok{background:#55d69a}
+    #chat{flex:1;min-height:340px;display:flex;flex-direction:column;gap:15px;padding:18px 0}
+    .welcome{margin:auto;text-align:center;max-width:520px;color:var(--muted)}.welcome h2{color:var(--text);font-size:25px;margin:0 0 8px}
+    .message{max-width:86%;padding:13px 16px;border:1px solid var(--line);border-radius:16px;background:var(--panel);white-space:pre-wrap;overflow-wrap:anywhere}.message.user{align-self:flex-end;background:#1b2c49;border-color:#314c73}.message.assistant{align-self:flex-start}
+    .composer{border:1px solid var(--line);background:#111a2a;border-radius:18px;padding:12px}.tools{display:flex;gap:9px;align-items:center;margin-bottom:8px}.tools input{min-width:0;flex:1;background:transparent;border:0;color:var(--muted);font-size:12px;outline:none}
+    textarea{width:100%;resize:vertical;min-height:76px;max-height:220px;border:0;outline:0;background:transparent;color:var(--text);font:inherit;padding:7px}
+    .bottom{display:flex;justify-content:space-between;align-items:center;gap:12px;color:var(--muted);font-size:12px}.bottom button{border:0;border-radius:11px;background:var(--accent);color:#091326;padding:10px 18px;font-weight:750;cursor:pointer}.bottom button:disabled{opacity:.5;cursor:wait}
+    footer{text-align:center;color:#71819c;font-size:11px;padding-top:14px}
+    @media(max-width:600px){.shell{padding:18px 12px}.message{max-width:94%}.status{font-size:0}}
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header>
+      <div class="mark">O</div>
+      <div><h1>OpenMind AI Lab</h1><p>Private local AI · Dolphin Llama 3 8B</p></div>
+      <div class="status"><span class="dot" id="dot"></span><span id="status">Memeriksa model…</span></div>
+    </header>
+    <section id="chat" aria-live="polite">
+      <div class="welcome" id="welcome"><h2>Apa yang ingin kamu pikirkan?</h2><p>Mulai percakapan dengan OpenMind. Respons pertama mungkin membutuhkan waktu karena model berjalan di CPU.</p></div>
+    </section>
+    <form class="composer" id="form">
+      <div class="tools"><span>API key</span><input id="apiKey" type="password" placeholder="Opsional — isi jika APP_API_KEY diaktifkan" autocomplete="off"></div>
+      <textarea id="prompt" placeholder="Tulis pesan… (Enter untuk mengirim, Shift+Enter untuk baris baru)" required></textarea>
+      <div class="bottom"><span id="hint">Model: dolphin-openmind</span><button id="send" type="submit">Kirim ↑</button></div>
+    </form>
+    <footer>OpenMind AI Lab · Powered by Ollama</footer>
+  </main>
+<script>
+  const chat = document.querySelector("#chat");
+  const form = document.querySelector("#form");
+  const promptBox = document.querySelector("#prompt");
+  const sendButton = document.querySelector("#send");
+  const history = [];
+  function addMessage(role, content) {
+    document.querySelector("#welcome")?.remove();
+    const el = document.createElement("div");
+    el.className = "message " + role;
+    el.textContent = content;
+    chat.appendChild(el);
+    el.scrollIntoView({behavior:"smooth",block:"end"});
+    return el;
+  }
+  async function checkHealth() {
+    try {
+      const r = await fetch("/health");
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || "Ollama belum siap");
+      document.querySelector("#dot").classList.add("ok");
+      document.querySelector("#status").textContent = "Model runtime terhubung";
+    } catch {
+      document.querySelector("#status").textContent = "Menunggu Ollama";
+    }
+  }
+  checkHealth();
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const text = promptBox.value.trim();
+    if (!text || sendButton.disabled) return;
+    history.push({role:"user",content:text});
+    addMessage("user",text);
+    promptBox.value = "";
+    sendButton.disabled = true;
+    sendButton.textContent = "Berpikir…";
+    const output = addMessage("assistant","");
+    try {
+      const headers = {"Content-Type":"application/json"};
+      const key = document.querySelector("#apiKey").value.trim();
+      if (key) headers.Authorization = "Bearer " + key;
+      const response = await fetch("/v1/chat/completions",{
+        method:"POST",headers,
+        body:JSON.stringify({model:"dolphin-openmind",messages:history,stream:true})
+      });
+      if (!response.ok) {
+        const err = await response.json().catch(()=>({}));
+        throw new Error(err.error?.message || "HTTP " + response.status);
+      }
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let answer = "";
+      while (true) {
+        const {value,done} = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value,{stream:true});
+        const events = buffer.split("\n\n");
+        buffer = events.pop() || "";
+        for (const eventText of events) {
+          const line = eventText.split("\n").find(x=>x.startsWith("data: "));
+          if (!line) continue;
+          const payload = line.slice(6);
+          if (payload === "[DONE]") continue;
+          try {
+            const item = JSON.parse(payload);
+            answer += item.choices?.[0]?.delta?.content || "";
+            output.textContent = answer;
+            output.scrollIntoView({behavior:"smooth",block:"end"});
+          } catch {}
+        }
+      }
+      history.push({role:"assistant",content:answer});
+    } catch (error) {
+      output.textContent = "Terjadi kesalahan: " + error.message;
+      history.pop();
+    } finally {
+      sendButton.disabled = false;
+      sendButton.textContent = "Kirim ↑";
+      promptBox.focus();
+    }
+  });
+  promptBox.addEventListener("keydown",(event)=>{
+    if(event.key==="Enter"&&!event.shiftKey){event.preventDefault();form.requestSubmit();}
+  });
+</script>
+</body>
+</html>
