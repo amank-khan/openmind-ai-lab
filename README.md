@@ -26,10 +26,12 @@ First-time setup can take a while because the model is several gigabytes. CPU-on
 Requirements: Node.js 22+, curl, and Ollama.
 
 ```bash
-npm install
+curl -fsSL https://ollama.com/install.sh | sh
+ollama serve
 ollama pull dolphin-llama3:8b
 ollama create openmind-uncensored -f openmind-uncensored
 ollama run openmind-uncensored
+npm install
 npm start
 ```
 
